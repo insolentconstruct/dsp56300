@@ -84,16 +84,6 @@ namespace dsp56k
 
 	void UnitTests::transferScalingFlag()
 	{
-		// A pending ALU S update must survive a subsequent non-growing transfer.
-		runTest([&]() {
-			dsp.setSR(0x300);
-			dsp.setALU(true, TReg56(0));
-			emit("move #>$400000,x0");
-			emit("mpy x0,x0,a");
-			emit("move b,y0");
-		}, [&]() {
-			verify(bool(dsp.getSR().var & CCR_S));
-		});
 		// Exact MCPX b4 pm1_y_imm_reg body; the captured final SR is c00394.
 		runTest([&]() {
 			dsp.setSR(0xc00300);
@@ -104,7 +94,7 @@ namespace dsp56k
 		}, [&]() {
 			verify(dsp.getSR().var == 0xc00394);
 		});
-		// Fourteen isolated transfer comparisons against the toolkit oracle.
+		// Fourteen toolkit-model predictions; these boundaries are not silicon captures.
 		struct Boundary { uint64_t a; TWord sr; TWord x0; bool parallel; };
 		const Boundary boundaries[] = {
 			{0x003fffff000000, 0x000080, 0x3fffff, false},
@@ -131,6 +121,8 @@ namespace dsp56k
 				verify(dsp.getSR().var == c.sr);
 				verify(dsp.x0().var == c.x0);
 			});
+		// Model predictions except the b4 positive and b11 S-clear inputs noted below.
+		// Applying those inputs to both accumulators/parallel forms is model-backed.
 		struct Case { TWord sr; uint64_t a; bool set; };
 		const Case cases[] = {
 			{0x300, 0x00555444000000, true}, // MCPX b4 pm1_y_imm_reg

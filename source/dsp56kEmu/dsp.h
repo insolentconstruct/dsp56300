@@ -745,7 +745,11 @@ namespace dsp56k
 		void updateTransferScalingFlag(const TReg56& _src)
 		{
 			// The bus read observes the unmodified accumulator. S is sticky; scaling
-			// down selects 47^46, scaling up 45^44 (MCPX captured corpus b11).
+			// down selects 47^46, scaling up 45^44 per toolkit-model predictions.
+			// MCPX b4 supports the unscaled positive; b11 only supports S-clear cases.
+			// 16-bit mode and S1=S0=1 remain untested/unsourced.
+			// Known coverage gap: full A/B to L-memory paths bypass this helper,
+			// unlike AB/BA. Their S behavior remains to be implemented/validated.
 			const int offset = sr_val_noCache(SRB_S0) - sr_val_noCache(SRB_S1);
 			const auto value = static_cast<uint64_t>(_src.var);
 			const auto bit = 45 + g_aluShift + offset;
