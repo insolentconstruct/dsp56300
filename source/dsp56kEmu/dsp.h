@@ -724,6 +724,7 @@ namespace dsp56k
 
 		template<typename T> T getA()
 		{
+			updateTransferScalingFlag(reg.a);
 			TReg56 temp = reg.a;
 			scale( temp );
 			T res;
@@ -733,11 +734,23 @@ namespace dsp56k
 
 		template<typename T> T getB()
 		{
+			updateTransferScalingFlag(reg.b);
 			TReg56 temp(reg.b);
 			scale(temp);
 			T res;
 			limit_transfer( res, temp );
 			return res;
+		}
+
+		void updateTransferScalingFlag(const TReg56& _src)
+		{
+			// The bus read observes the unmodified accumulator. S is sticky; scaling
+			// down selects 47^46, scaling up 45^44 (MCPX captured corpus b11).
+			const int offset = sr_val_noCache(SRB_S0) - sr_val_noCache(SRB_S1);
+			const auto value = static_cast<uint64_t>(_src.var);
+			const auto bit = 45 + g_aluShift + offset;
+			if(((value >> bit) ^ (value >> (bit + 1))) & 1)
+				sr_set(CCR_S);
 		}
 
 		void scale( TReg56& _scale ) const

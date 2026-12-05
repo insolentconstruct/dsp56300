@@ -48,6 +48,7 @@ namespace  dsp56k
 		static std::string testPeriphAddrStr();
 
 		void runAllTests();
+		void transferScalingFlag();
 
 		void conditionCodes();
 		void aguModulo();
