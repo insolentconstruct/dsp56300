@@ -247,6 +247,7 @@ namespace dsp56k
 		hostQueueDataWaitsForHostFlags();
 		hostQueueHostCommands();
 		hostStatusRegisterReadOnly();
+		hostStatusPendingAndReceive();
 		movepPeripheralEa();
 		shiTransmitEmptyAfterReset();
 		maskedInterruptKeepsPeripheralsRunning();
@@ -819,6 +820,38 @@ namespace dsp56k
 	/*	HSR is read-only for the DSP. A BCLR or BSET on it wrote back what it had read and could clear a host flag the host
 		had set, or set one it had cleared (helica1, dsp56300 PR #15)
 	*/
+	void UnitTests::hostStatusPendingAndReceive()
+	{
+		auto& hdi08 = peripheralsX.getHDI08();
+		hdi08.clearRX();
+		hdi08.setHostFlags(0, 0);
+		hdi08.reset();
+		unsigned callbacks = 0;
+		hdi08.setHostStateChangedCallback([&]() { ++callbacks; });
+		const TWord data = 0x123;
+		hdi08.writeRX(&data, 1);
+		hdi08.setPendingHostFlags01(0x18);
+		verify(hdi08.hasPendingHostFlags01());
+		verify(hdi08.readStatusRegister() == 0x1b); // HF0/HF1, HTDE, HRDF
+		verify(!hdi08.hasPendingHostFlags01());
+		verify(callbacks == 1);
+		verify(hdi08.readStatusRegister() == 0x1b);
+		verify(callbacks == 1); // one notification per consumed pending request
+		hdi08.clearRX();
+		verify(hdi08.readStatusRegister() == 0x1a);
+		hdi08.setPendingHostFlags01(0x18);
+		hdi08.setHostFlags(0, 1);
+		verify(!hdi08.hasPendingHostFlags01());
+		verify(hdi08.readStatusRegister() == 0x12);
+		verify(callbacks == 1); // cancelled request must not notify
+		hdi08.setPendingHostFlags01(0x08);
+		verify(hdi08.readStatusRegister() == 0x0a);
+		verify(callbacks == 2);
+		hdi08.setHostFlags(0, 0);
+		hdi08.setHostStateChangedCallback({});
+		hdi08.reset();
+	}
+
 	void UnitTests::hostStatusRegisterReadOnly()
 	{
 		auto& hdi08 = peripheralsX.getHDI08();

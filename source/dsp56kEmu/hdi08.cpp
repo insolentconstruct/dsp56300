@@ -34,23 +34,28 @@ namespace dsp56k
 	{
 		// Toggle HDI8 "Receive Data Full" bit
 		if(m_dataRX.empty())
-			m_hsr.fetch_and(~(TWord(1) << HSR_HRDF), std::memory_order_release);
+			m_hsr.fetch_and(~(uint64_t(1) << HSR_HRDF), std::memory_order_release);
 		else
 			m_hsr.fetch_or(TWord(1) << HSR_HRDF, std::memory_order_release);
 
-		// Apply pending host flags, if applicable
-		// taken in one go: a second change stored between a load and a store of -1 would be lost for good
-		const auto hf01 = m_pendingHostFlags01.exchange(-1, std::memory_order_acq_rel);
+		// Consume the pending latch and apply its flags in the same atomic step.
+		// If a direct write wins first, CAS fails and reloads its cancelled latch;
+		// if this CAS wins first, the later direct write replaces these flags.
+		auto state = m_hsr.load(std::memory_order_acquire);
+		while(true)
+		{
+			const auto hf01 = static_cast<int32_t>(state >> 32);
+			if(hf01 < 0)
+				return static_cast<TWord>(state);
 
-		if(hf01 < 0)
-			return m_hsr.load(std::memory_order_acquire);
-
-		m_hsr.fetch_and(~TWord(0x18), std::memory_order_release);
-		m_hsr.fetch_or(static_cast<TWord>(hf01), std::memory_order_release);
-
-		m_callbackHostStateChanged();
-
-		return m_hsr.load(std::memory_order_acquire);
+			const auto next = (uint64_t(0xffffffff) << 32) |
+				((state & uint64_t(0xffffffe7)) | static_cast<uint32_t>(hf01));
+			if(m_hsr.compare_exchange_weak(state, next, std::memory_order_acq_rel, std::memory_order_acquire))
+			{
+				m_callbackHostStateChanged();
+				return static_cast<TWord>(m_hsr.load(std::memory_order_acquire));
+			}
+		}
 	}
 
 	uint32_t HDI08::exec() noexcept
@@ -171,18 +176,15 @@ namespace dsp56k
 
 	void HDI08::setHostFlags(const uint8_t _flag0, const uint8_t _flag1)
 	{
-		if(_flag0 & 1)
-			m_hsr.fetch_or(TWord(1) << HSR_HF0, std::memory_order_release);
-		else
-			m_hsr.fetch_and(~(TWord(1) << HSR_HF0), std::memory_order_release);
-		if(_flag1 & 1)
-			m_hsr.fetch_or(TWord(1) << HSR_HF1, std::memory_order_release);
-		else
-			m_hsr.fetch_and(~(TWord(1) << HSR_HF1), std::memory_order_release);
-
-		// Publish cancellation only after the direct flag writes. An acquire of
-		// this store orders those writes; the flag value alone is not a witness.
-		m_pendingHostFlags01.store(-1, std::memory_order_release);
+		const auto flags = (uint64_t(_flag0 & 1) << HSR_HF0) | (uint64_t(_flag1 & 1) << HSR_HF1);
+		auto state = m_hsr.load(std::memory_order_acquire);
+		do
+		{
+			// Publish the complete pair and cancel the pending latch together.
+			const auto next = (uint64_t(0xffffffff) << 32) | (state & uint64_t(0xffffffe7)) | flags;
+			if(m_hsr.compare_exchange_weak(state, next, std::memory_order_acq_rel, std::memory_order_acquire))
+				break;
+		} while(true);
 
 //		LOG("Write HostFlags, HSR " << HEX(m_hsr.load(std::memory_order_acquire)));
 	}
@@ -218,7 +220,7 @@ namespace dsp56k
 	{
 		m_hcr.store(0, std::memory_order_relaxed);
 		m_hpcr = 0;
-		m_hsr.store(0, std::memory_order_release);
+		m_hsr.fetch_and(~uint64_t(0xffffffff), std::memory_order_release);
 		m_hsr.fetch_or(TWord(1) << HSR_HTDE, std::memory_order_release);
 		m_hddr = 0;
 		// m_hdr is not affected by reset
@@ -340,7 +342,7 @@ namespace dsp56k
 
 //		LOG("Write HDI08 HOTX " << HEX(_val));
 //		LOG("HTDE=0");
-		m_hsr.fetch_and(~(TWord(1) << HSR_HTDE), std::memory_order_release);
+		m_hsr.fetch_and(~(uint64_t(1) << HSR_HTDE), std::memory_order_release);
 
 		if(m_transmitDataAlwaysEmpty)
 			injectTXInterrupt();
@@ -369,7 +371,7 @@ namespace dsp56k
 			if(m_transmitDataAlwaysEmpty)
 				++m_pendingTXInterrupts;
 			else
-				m_hsr.fetch_and(~(TWord(1) << HSR_HTDE), std::memory_order_release);	// force inject
+				m_hsr.fetch_and(~(uint64_t(1) << HSR_HTDE), std::memory_order_release);	// force inject
 		}
 
 		m_periph.setDelayCycles(0);
