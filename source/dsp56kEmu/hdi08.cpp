@@ -171,11 +171,11 @@ namespace dsp56k
 
 	void HDI08::setHostFlags(const uint8_t _flag0, const uint8_t _flag1)
 	{
-		if(_flag0)
+		if(_flag0 & 1)
 			m_hsr.fetch_or(TWord(1) << HSR_HF0, std::memory_order_release);
 		else
 			m_hsr.fetch_and(~(TWord(1) << HSR_HF0), std::memory_order_release);
-		if(_flag1)
+		if(_flag1 & 1)
 			m_hsr.fetch_or(TWord(1) << HSR_HF1, std::memory_order_release);
 		else
 			m_hsr.fetch_and(~(TWord(1) << HSR_HF1), std::memory_order_release);
