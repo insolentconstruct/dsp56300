@@ -197,7 +197,7 @@ namespace dsp56k
 		bool dmaTriggerTransmit() const;
 		bool hasDmaReceiveTrigger() const;
 
-		TWord m_hsr = 0;
+		std::atomic<TWord> m_hsr{0}; // shared host flags and DSP status; masked RMW preserves other bits
 		std::atomic<TWord> m_hcr{0};		// HF2/HF3: DSP thread writes, UC thread reads (boot HF3 handshake)
 		TWord m_hpcr = 0;
 		RingBuffer<TWord, 8192, true> m_dataRX;
